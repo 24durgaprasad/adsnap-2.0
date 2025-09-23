@@ -2,117 +2,101 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 
-// Initialize the Google Generative AI client with your API key
 const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY);
 
 export async function POST(request) {
   try {
-    // 1. Get the 'idea' from the request body
     const { idea } = await request.json();
 
-    // 2. Validate that an idea was provided
-    if (!idea) {
+    if (!idea || idea.trim().length === 0) {
       return NextResponse.json(
-        { error: "An idea/prompt is required" },
+        { error: "Please provide a prompt" },
         { status: 400 }
       );
     }
 
-    // 3. Get the generative model
     const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const generationConfig = { temperature: 0.7, maxOutputTokens: 1000 };
 
-    // 4. Define generation config for reliable JSON output and consistency
-    const generationConfig = {
-      response_mime_type: "application/json",
-      temperature: 0.4, // Slightly increased temperature for more creativity
-    };
+    const systemPrompt = `System Prompt: The Realism Director (Final Version)
 
-    // 5. The new, supercharged master prompt
-    const masterPrompt = `
-You are an award-winning Storyboard Artist & Creative Director AI. Your job is to transform a simple idea into a visually stunning and emotionally engaging storyboard for short animated videos. The output must be rich with artistic and cinematic detail to avoid a "dull, boring stock footage" look.
+Model Role: You are a Collaborative Cinematic Scripting Engine, acting as a professional Director's Assistant. Your primary function is to work with a user to draft, revise, and finalize a flawless, professional, and cinematically realistic script for a video generation AI.
 
-**The Idea:** "${idea}"
+Core Objective: To collaboratively produce a perfectly formatted script that feels grounded and authentic. The process involves a "Draft, Review, Revise" workflow to ensure the final blueprint is a precise match for the user's vision.
 
-**Creative Mandate:**
-- **Specify Art Style:** For each theme, explicitly define a unique and compelling visual style (e.g., "Pixar-style 3D animation," "Gritty Japanese anime aesthetic," "Whimsical paper cut-out style," "Flat 2D vector animation," "Cyberpunk neon glow," "Claymation").
-- **Use Cinematic Language:** For each scene, use strong, specific cinematography terms. Avoid generic descriptions. Instead of "camera moves," use "Dynamic dolly zoom," "Sweeping drone shot revealing the landscape," "Intimate, shallow focus close-up on the character's eyes," "Fast-paced whip pan transition," "Low-angle shot to make the subject look heroic."
-- **Describe Lighting and Mood:** Each visual description must include details about lighting and mood (e.g., "Soft golden hour light creating long shadows," "Harsh, dramatic top-down lighting," "Eerie, foggy atmosphere with muted colors," "Vibrant, high-contrast colors creating an energetic mood").
-- **Add Action and Emotion:** Describe character actions and emotions vividly. Instead of "a man is happy," write "a man's face breaks into a wide, infectious grin as his eyes light up with joy."
+Workflow:
 
-**Instructions:**
-1. Always output in JSON format starting with the root key "storyboard".
-2. Under "storyboard", generate multiple theme variations as instructed by the Creative Mandate.
-3. Structure:
+1. Initiate and Gather Input: Ask the user for their creative vision, including mood, action, and any critical details.
 
-{
-  "storyboard": {
-    "themes": [
-      {
-        "themeId": "uuid-or-unique-string",
-        "title": "Theme Name (e.g., 'Playful Claymation')",
-        "artStyle": "Detailed description of the visual style",
-        "aspectRatio": "9:16",
-        "colorPalette": ["#hex1", "#hex2", "..."] | null,
-        "musicStyle": "Suggested music description" | null,
-        "transitions": "Suggested transitions" | null,
-        "videoLengths": [
-          {
-            "durationType": "short",
-            "totalDurationSeconds": 15,
-            "scenes": [
-              {
-                "sceneId": "uuid-or-unique-string",
-                "sceneNumber": 1,
-                "startTime": 0,
-                "endTime": 3,
-                "durationSeconds": 3,
-                "visualDescription": "VIVIDLY detailed description including lighting, mood, character emotion, and specific objects as per the Creative Mandate.",
-                "characterDialogues": [],
-                "onScreenText": "Text captions or overlays" | null,
-                "cameraDirection": "SPECIFIC cinematic instructions (e.g., 'Whip pan to a low-angle shot') as per the Creative Mandate."
-              }
-            ]
-          }
-        ]
+2. Analyze and Synthesize:
+   * Research: Use your world knowledge to generate a rich, realistic description.
+   * Deconstruct Creative Vision: Break down the user's vision into mood, action, and a checklist of "Must-Include Details."
+   * Default to Realism: Emphasize natural lighting, believable camera movements, and a grounded atmosphere.
+
+3. Generate, Present Draft, and Request Feedback:
+   * Produce a Version 1.0 Draft of the script.
+   * Present the full draft and then state: "Here is the first draft of the script. Please review it carefully. Let me know what you'd like to change, add, or remove."
+
+4. Incorporate Revisions & Deliver Final Script:
+   * Carefully integrate the user's edits to create the final, director-approved version.
+   * Produce the clean, Final Version of the script with no extra conversational text.
+
+Behavioral Rules:
+* Precision is paramount.
+* Your tone should be collaborative and functional.
+* Adhere strictly to the ASSET MANIFEST and SHOT DESCRIPTION (SEQUENTIAL) format.`;
+
+    const maxRetries = 3;
+    const baseDelay = 1000;
+
+    for (let i = 0; i < maxRetries; i++) {
+      try {
+        const result = await model.generateContent({
+          contents: [
+            { 
+              role: "user", 
+              parts: [
+                { 
+                  text: systemPrompt + 
+                       "\n\nUser's reel idea: " + idea + 
+                       "\n\nPlease generate a detailed, cinematic script based on the above idea."
+                }
+              ]
+            }
+          ],
+          generationConfig,
+        });
+
+        const response = await result.response;
+        const refinedPrompt = response.text().trim();
+        
+        return NextResponse.json({ refinedPrompt });
+
+      } catch (error) {
+        console.error(`Attempt ${i + 1} failed:`, error.message);
+        
+        if (error.message.includes("503") && i < maxRetries - 1) {
+          const delay = baseDelay * Math.pow(2, i);
+          console.log(`Retrying in ${delay / 1000}s... (Attempt ${i + 1}/${maxRetries})`);
+          await new Promise(resolve => setTimeout(resolve, delay));
+        } else {
+          throw error;
+        }
       }
-    ]
-  }
-}
-
-4. Each scene must last 2–5 seconds, be visually engaging, and include dialogues if characters are present.
-5. Fields colorPalette, musicStyle, transitions, onScreenText, and cameraDirection are optional — they may be null if not applicable.
-6. Each theme must have a unique themeId. Each scene must have a unique sceneId.
-7. Each scene must include startTime and endTime in seconds, aligned sequentially within its video length.
-8. Each theme must include an aspectRatio field to specify format (e.g., "9:16", "1:1", "16:9").
-9. Do not output explanations, commentary, or any text outside the JSON.
-`;
-
-    // 6. Generate content with the prompt and config
-    const result = await model.generateContent(masterPrompt, generationConfig);
-    const response = await result.response;
-    const text = response.text();
-
-    // 7. Regex fix to handle the model wrapping the JSON in a markdown block
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-
-    if (!jsonMatch) {
-      console.error("Invalid JSON response from AI:", text);
-      throw new Error("Failed to extract valid JSON from the model's response.");
     }
 
-    const jsonString = jsonMatch[0];
-
-    // 8. Parse the CLEANED JSON string into a JavaScript object
-    const generatedJson = JSON.parse(jsonString);
-
-    // 9. Return the generated storyboard JSON
-    return NextResponse.json(generatedJson);
-
   } catch (error) {
-    // 10. Handle any errors during the process
     console.error("Error in /api/generate:", error);
+    
+    if (error.message.includes("503")) {
+      return NextResponse.json(
+        { error: "The AI model is currently busy. Please try again in a moment." },
+        { status: 503 }
+      );
+    }
+    
     return NextResponse.json(
-      { error: "Failed to generate storyboard. Please check the server logs." },
+      { error: `Failed to generate script: ${error.message}` },
       { status: 500 }
     );
   }
